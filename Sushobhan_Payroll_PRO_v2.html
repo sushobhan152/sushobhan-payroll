@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sushobhan Payroll Pro v2</title>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+<style>
+body{
+margin:0;
+font-family:Segoe UI;
+background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);
+color:white;
+}
+header{
+background:#00000055;
+padding:15px;
+text-align:center;
+backdrop-filter:blur(10px);
+}
+.container{max-width:1100px;margin:auto;padding:20px;}
+.card{
+background:white;
+color:black;
+padding:20px;
+margin-bottom:20px;
+border-radius:12px;
+box-shadow:0 10px 30px rgba(0,0,0,0.3);
+}
+input,select{
+width:100%;
+padding:10px;
+margin:6px 0;
+border-radius:6px;
+border:1px solid #ccc;
+}
+button{
+padding:8px 14px;
+margin:5px 0;
+border:none;
+border-radius:6px;
+background:#0b3d91;
+color:white;
+cursor:pointer;
+}
+button:hover{background:#082c6b;}
+.hidden{display:none}
+.emp{
+border-bottom:1px solid #ddd;
+padding:8px;
+display:flex;
+justify-content:space-between;
+align-items:center;
+}
+.stats{display:flex;gap:15px;}
+.statBox{
+flex:1;
+background:#0b3d91;
+color:white;
+padding:15px;
+border-radius:8px;
+text-align:center;
+}
+.datetime{font-size:14px;margin-top:5px}
+</style>
+</head>
+
+<body>
+
+<header>
+<h2>🏢 Sushobhan - Sourav Data Centre</h2>
+<h3>Payroll Management System PRO v2</h3>
+<div class="datetime" id="dateTime"></div>
+</header>
+
+<div class="container">
+
+<!-- LOGIN -->
+<div id="loginSection" class="card">
+<h3>Login</h3>
+<input id="username" placeholder="Username">
+<input id="password" type="password" placeholder="Password">
+<button onclick="login()">Login</button>
+<p id="loginMessage"></p>
+</div>
+
+<!-- DASHBOARD -->
+<div id="dashboardSection" class="hidden">
+
+<div class="card">
+<button onclick="logout()">Logout</button>
+<h3 id="welcomeUser"></h3>
+
+<div class="stats">
+<div class="statBox">
+<h3 id="totalEmp">0</h3>
+<p>Total Employees</p>
+</div>
+<div class="statBox">
+<h3 id="totalUsers">0</h3>
+<p>Total Users</p>
+</div>
+</div>
+</div>
+
+<!-- USER PANEL -->
+<div class="card hidden" id="userPanel">
+<h3>User Management</h3>
+<input id="newUser" placeholder="New Username">
+<input id="newPass" placeholder="New Password">
+<select id="newRole">
+<option value="staff">Staff</option>
+<option value="admin">Admin</option>
+</select>
+<button onclick="addUser()">Add User</button>
+<div id="userList"></div>
+</div>
+
+<!-- EMPLOYEE FORM -->
+<div class="card">
+<h3>Add / Edit Employee</h3>
+<input id="company" placeholder="Company" required>
+<input id="ecode" placeholder="Employee Code" required>
+<input id="name" placeholder="Employee Name" required>
+<input id="father" placeholder="Father Name">
+<input id="mobile" placeholder="Mobile">
+<input id="doj" type="date">
+<input id="uan" placeholder="UAN">
+<input id="esic" placeholder="ESIC">
+<input id="esicCode" placeholder="ESIC Code">
+<button onclick="saveEmployee()" id="saveBtn">Save</button>
+</div>
+
+<!-- EMPLOYEE LIST -->
+<div class="card">
+<h3>Employee List</h3>
+<div id="employeeList"></div>
+<br>
+<button onclick="exportToExcel()">Export Excel</button>
+<button onclick="downloadTemplate()">Download Sample Template</button>
+<br><br>
+<input type="file" id="importFile" accept=".xlsx,.xls">
+<button onclick="importFromExcel()">Import Template</button>
+</div>
+
+</div>
+</div>
+
+<script>
+
+let editIndex=null;
+let currentUser=null;
+
+/* DEFAULT USERS */
+if(!localStorage.getItem("users")){
+localStorage.setItem("users",JSON.stringify([
+{u:"admin",p:"1234",r:"admin"},
+{u:"user1",p:"1111",r:"staff"}
+]));
+}
+
+/* DATE TIME */
+function updateDateTime(){
+let now=new Date();
+dateTime.innerHTML="Date: "+now.toLocaleDateString()+" | Time: "+now.toLocaleTimeString();
+}
+setInterval(updateDateTime,1000);
+
+/* LOGIN */
+function login(){
+let users=JSON.parse(localStorage.getItem("users"));
+let user=users.find(x=>x.u===username.value && x.p===password.value);
+if(user){
+currentUser=user;
+loginSection.classList.add("hidden");
+dashboardSection.classList.remove("hidden");
+welcomeUser.innerText="Welcome "+user.u+" ("+user.r+")";
+if(user.r==="admin"){
+userPanel.classList.remove("hidden");
+loadUsers();
+}
+loadEmployees();
+}else{
+loginMessage.innerText="Invalid Login ❌";
+}
+}
+function logout(){location.reload();}
+
+/* USER MANAGEMENT */
+function loadUsers(){
+let users=JSON.parse(localStorage.getItem("users"));
+userList.innerHTML="";
+users.forEach((u,i)=>{
+userList.innerHTML+=`
+<div class="emp">
+${u.u} (${u.r})
+<button onclick="deleteUser(${i})">Delete</button>
+</div>`;
+});
+totalUsers.innerText=users.length;
+}
+function addUser(){
+let users=JSON.parse(localStorage.getItem("users"));
+users.push({u:newUser.value,p:newPass.value,r:newRole.value});
+localStorage.setItem("users",JSON.stringify(users));
+loadUsers();
+}
+function deleteUser(i){
+let users=JSON.parse(localStorage.getItem("users"));
+users.splice(i,1);
+localStorage.setItem("users",JSON.stringify(users));
+loadUsers();
+}
+
+/* EMPLOYEE SAVE */
+function saveEmployee(){
+let employees=JSON.parse(localStorage.getItem("emps"))||[];
+
+let emp={
+company:company.value.trim(),
+ecode:ecode.value.trim(),
+name:name.value.trim(),
+father:father.value.trim(),
+mobile:mobile.value.trim(),
+doj:doj.value,
+uan:uan.value.trim(),
+esic:esic.value.trim(),
+esicCode:esicCode.value.trim()
+};
+
+if(!emp.name || !emp.ecode){
+alert("Employee Name & Code Required");
+return;
+}
+
+/* Duplicate Code Protection */
+let duplicate=employees.find((e,i)=>e.ecode===emp.ecode && i!==editIndex);
+if(duplicate){
+alert("Employee Code Already Exists ❌");
+return;
+}
+
+if(editIndex===null){
+employees.push(emp);
+}else{
+employees[editIndex]=emp;
+editIndex=null;
+saveBtn.innerText="Save";
+}
+
+localStorage.setItem("emps",JSON.stringify(employees));
+loadEmployees();
+
+/* Clear Only Form */
+company.value="";
+ecode.value="";
+name.value="";
+father.value="";
+mobile.value="";
+doj.value="";
+uan.value="";
+esic.value="";
+esicCode.value="";
+}
+
+/* LOAD EMPLOYEES */
+function loadEmployees(){
+let employees=JSON.parse(localStorage.getItem("emps"))||[];
+employeeList.innerHTML="";
+employees.forEach((emp,i)=>{
+employeeList.innerHTML+=`
+<div class="emp">
+${emp.name} (${emp.ecode})
+<div>
+<button onclick="editEmp(${i})">Edit</button>
+<button onclick="deleteEmp(${i})">Delete</button>
+</div>
+</div>`;
+});
+totalEmp.innerText=employees.length;
+}
+
+/* EDIT */
+function editEmp(i){
+let employees=JSON.parse(localStorage.getItem("emps"));
+let e=employees[i];
+editIndex=i;
+company.value=e.company;
+ecode.value=e.ecode;
+name.value=e.name;
+father.value=e.father;
+mobile.value=e.mobile;
+doj.value=e.doj;
+uan.value=e.uan;
+esic.value=e.esic;
+esicCode.value=e.esicCode;
+saveBtn.innerText="Update";
+}
+
+/* DELETE */
+function deleteEmp(i){
+let employees=JSON.parse(localStorage.getItem("emps"));
+employees.splice(i,1);
+localStorage.setItem("emps",JSON.stringify(employees));
+loadEmployees();
+}
+
+/* EXPORT */
+function exportToExcel(){
+let employees=JSON.parse(localStorage.getItem("emps"))||[];
+let ws=XLSX.utils.json_to_sheet(employees);
+let wb=XLSX.utils.book_new();
+XLSX.utils.book_append_sheet(wb,ws,"Payroll");
+XLSX.writeFile(wb,"Payroll.xlsx");
+}
+
+/* IMPORT */
+function importFromExcel(){
+let file=document.getElementById("importFile").files[0];
+if(!file){alert("Select Excel File");return;}
+let reader=new FileReader();
+reader.onload=function(e){
+let data=new Uint8Array(e.target.result);
+let workbook=XLSX.read(data,{type:"array"});
+let sheet=workbook.Sheets[workbook.SheetNames[0]];
+let json=XLSX.utils.sheet_to_json(sheet);
+
+let employees=JSON.parse(localStorage.getItem("emps"))||[];
+
+json.forEach(row=>{
+if(row.name && row.ecode){
+employees.push(row);
+}
+});
+
+localStorage.setItem("emps",JSON.stringify(employees));
+loadEmployees();
+alert("Import Successful ✅");
+};
+reader.readAsArrayBuffer(file);
+}
+
+/* DOWNLOAD TEMPLATE */
+function downloadTemplate(){
+let template=[{
+company:"Sourav Data Centre",
+ecode:"EMP001",
+name:"Rahul Das",
+father:"Suresh Das",
+mobile:"9876543210",
+doj:"2024-01-01",
+uan:"123456789012",
+esic:"YES",
+esicCode:"110001"
+}];
+
+let ws=XLSX.utils.json_to_sheet(template);
+let wb=XLSX.utils.book_new();
+XLSX.utils.book_append_sheet(wb,ws,"Template");
+XLSX.writeFile(wb,"Payroll_Template.xlsx");
+}
+
+</script>
+</body>
+</html>
